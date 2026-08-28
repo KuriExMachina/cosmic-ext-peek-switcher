@@ -14,9 +14,8 @@ GPU thumbnail and renders it as a Wayland subsurface; this fork reuses that
 pipeline unchanged and adds the Alt-Tab interaction on top. See `AGENT.md` for
 the design and the exact delta from upstream.
 
-> **Status: alpha.** Builds and installs cleanly. The on-screen interaction is
-> still being shaken out on real hardware — expect rough edges and please file
-> issues.
+> **Status: early but working.** Builds, installs, and switches windows on
+> COSMIC 1.7 (multi-monitor). Not yet widely tested — please file issues.
 
 ## Install
 

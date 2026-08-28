@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=COSMIC Peek Switcher
+Comment=Alt-Tab window switcher with live thumbnails
+Exec=cosmic-ext-peek-switcher
+Terminal=false
+Categories=COSMIC;Utility;
+Keywords=COSMIC;switcher;alt-tab;windows;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

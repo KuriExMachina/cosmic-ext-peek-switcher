@@ -1,54 +1,29 @@
-prefix ?= /usr
-bindir = $(prefix)/bin
-libdir = $(prefix)/lib
-includedir = $(prefix)/include
-datarootdir = $(prefix)/share
-datadir = $(datarootdir)
+BIN         := cosmic-ext-peek-switcher
+INSTALL_DIR := $(HOME)/.local/bin
+CARGO       := $(HOME)/.cargo/bin/cargo
 
-CARGO_TARGET_DIR ?= target
-TARGET = debug
-DEBUG ?= 0
-ifeq ($(DEBUG),0)
-	TARGET = release
-	ARGS += --release
-endif
+.PHONY: all build install uninstall enable disable run
 
-VENDOR ?= 0
-ifneq ($(VENDOR),0)
-	ARGS += --frozen
-endif
+all: build
 
-BIN = cosmic-workspaces
-APPID = com.system76.CosmicWorkspaces
+build:
+	$(CARGO) build --release
 
-all: $(BIN)
+install: build
+	@mkdir -p $(INSTALL_DIR)
+	install -Dm755 target/release/$(BIN) $(INSTALL_DIR)/$(BIN)
+	@$(MAKE) --no-print-directory enable
 
-clean:
-	rm -rf target
+uninstall:
+	@$(MAKE) --no-print-directory disable
+	rm -f $(INSTALL_DIR)/$(BIN)
 
-distclean: clean
-	rm -rf .cargo vendor vendor.tar
+enable:
+	@bash scripts/enable.sh
 
-$(BIN): Cargo.toml Cargo.lock src/main.rs vendor-check
-	cargo build $(ARGS) --bin ${BIN}
+disable:
+	@bash scripts/disable.sh
 
-install:
-	install -Dm0755 $(CARGO_TARGET_DIR)/$(TARGET)/$(BIN) $(DESTDIR)$(bindir)/$(BIN)
-	install -Dm0644 data/$(APPID).desktop $(DESTDIR)$(datadir)/applications/$(APPID).desktop
-	install -Dm0644 data/$(APPID).svg $(DESTDIR)$(datadir)/icons/hicolor/scalable/apps/$(APPID).svg
-
-
-## Cargo Vendoring
-
-vendor:
-	rm .cargo -rf
-	mkdir -p .cargo
-	cargo vendor | head -n -1 > .cargo/config
-	echo 'directory = "vendor"' >> .cargo/config
-	tar cf vendor.tar vendor
-	rm -rf vendor
-
-vendor-check:
-ifeq ($(VENDOR),1)
-	rm vendor -rf && tar xf vendor.tar
-endif
+# Run in the foreground with logging, without touching shortcuts — for debugging.
+run:
+	RUST_LOG=debug $(CARGO) run --release

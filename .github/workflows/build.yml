@@ -1,0 +1,23 @@
+name: build
+
+on:
+  push:
+    branches: [main, switcher-mode]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwayland-dev libxkbcommon-dev libgbm-dev libinput-dev \
+            libudev-dev libpixman-1-dev libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.0"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release

@@ -1062,6 +1062,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmic-ext-peek-switcher"
+version = "0.1.0"
+dependencies = [
+ "aliasable",
+ "anyhow",
+ "ash",
+ "bytemuck",
+ "calloop",
+ "calloop-wayland-source",
+ "clap",
+ "cosmic-bg-config",
+ "cosmic-comp-config",
+ "cosmic-config",
+ "cosmic-freedesktop-icons",
+ "cosmic-panel-config",
+ "delegate",
+ "env_logger",
+ "gbm",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "itertools",
+ "libcosmic",
+ "log",
+ "memmap2 0.9.11",
+ "rust-embed",
+ "rustix 1.1.4",
+ "tokio",
+ "tokio-stream",
+ "wayland-protocols",
+ "zbus",
+]
+
+[[package]]
 name = "cosmic-freedesktop-icons"
 version = "0.4.0"
 source = "git+https://github.com/pop-os/freedesktop-icons#ab4c57b8e416c6af9297cb04d101889896fd9a92"
@@ -1164,39 +1197,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "cosmic-workspaces"
-version = "1.0.12"
-dependencies = [
- "aliasable",
- "anyhow",
- "ash",
- "bytemuck",
- "calloop",
- "calloop-wayland-source",
- "clap",
- "cosmic-bg-config",
- "cosmic-comp-config",
- "cosmic-config",
- "cosmic-freedesktop-icons",
- "cosmic-panel-config",
- "delegate",
- "env_logger",
- "gbm",
- "i18n-embed",
- "i18n-embed-fl",
- "itertools",
- "libcosmic",
- "log",
- "memmap2 0.9.11",
- "rust-embed",
- "rustix 1.1.4",
- "tokio",
- "tokio-stream",
- "wayland-protocols",
- "zbus",
 ]
 
 [[package]]

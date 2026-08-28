@@ -64,7 +64,11 @@ struct CosmicWorkspacesConfig {
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about, long_about = None)]
 #[command(propagate_version = true)]
-pub struct Args {}
+pub struct Args {
+    /// Cycle to the previous window instead of the next one.
+    #[arg(long)]
+    pub reverse: bool,
+}
 
 #[derive(Default, Debug, Clone)]
 pub struct WorkspaceCommands;
@@ -72,16 +76,21 @@ pub struct WorkspaceCommands;
 #[allow(clippy::to_string_trait_impl)]
 impl ToString for WorkspaceCommands {
     fn to_string(&self) -> String {
-        String::new()
+        // The single-instance forwarder calls `activate_action` with this string
+        // whenever `--reverse` was passed, and plain `activate` otherwise.
+        "prev".to_string()
     }
 }
+
+// A unit value we can hand back as `&'static` from `action()`.
+static REVERSE_ACTION: WorkspaceCommands = WorkspaceCommands;
 
 impl CosmicFlags for Args {
     type SubCommand = WorkspaceCommands;
     type Args = Vec<String>;
 
     fn action(&self) -> Option<&WorkspaceCommands> {
-        None
+        self.reverse.then_some(&REVERSE_ACTION)
     }
 }
 
@@ -118,6 +127,10 @@ enum Msg {
     PanelContainerEntries(Vec<String>),
     PanelConfig(CosmicPanelConfig),
     ActionOnTyping(String),
+    /// Move the switcher selection (`true` = backwards).
+    SwitcherCycle(bool),
+    /// Activate the currently selected window and dismiss the switcher.
+    SwitcherConfirm,
     Ignore,
     Rectangle(RectangleUpdate<RectId>),
 }
@@ -212,6 +225,10 @@ struct App {
     rectangle_tracker: Option<RectangleTracker<RectId>>,
     rects: HashMap<RectId, Rectangle>,
     sub_ctr: u128,
+    /// Windows shown in the switcher strip, in cycle order (active window first).
+    switcher_order: Vec<ExtForeignToplevelHandleV1>,
+    /// Index into `switcher_order` of the highlighted window.
+    switcher_selected: usize,
 }
 
 #[derive(Debug, Default)]
@@ -261,7 +278,7 @@ impl App {
             move || SctkLayerSurfaceSettings {
                 id,
                 keyboard_interactivity: KeyboardInteractivity::Exclusive,
-                namespace: "cosmic-workspace-overview".into(),
+                namespace: "cosmic-ext-peek-switcher".into(),
                 layer: Layer::Top,
                 size: Some((None, None)),
                 output: IcedOutput::Output(output.clone()),
@@ -367,6 +384,68 @@ impl App {
         if let Some(sender) = self.wayland_cmd_sender.as_ref() {
             sender.send(cmd).unwrap();
         }
+    }
+
+    /// Rebuild `switcher_order` from the windows on the currently active
+    /// workspace(s), putting the focused window first so a single press lands on
+    /// the most-recently-used other window.
+    fn rebuild_switcher_order(&mut self) {
+        let mut items: Vec<&Toplevel> = self
+            .toplevels
+            .0
+            .iter()
+            .filter(|t| {
+                t.info.workspace.iter().any(|w| {
+                    self.workspaces
+                        .for_handle(w)
+                        .is_some_and(|x| x.is_active())
+                })
+            })
+            .collect();
+        items.sort_by_key(|t| {
+            if t.info
+                .state
+                .contains(&cctk::cosmic_protocols::toplevel_info::v1::client::zcosmic_toplevel_handle_v1::State::Activated)
+            {
+                0
+            } else {
+                1
+            }
+        });
+        self.switcher_order = items.iter().map(|t| t.handle.clone()).collect();
+    }
+
+    fn switcher_cycle(&mut self, reverse: bool) {
+        let n = self.switcher_order.len();
+        if n == 0 {
+            return;
+        }
+        self.switcher_selected = if reverse {
+            (self.switcher_selected + n - 1) % n
+        } else {
+            (self.switcher_selected + 1) % n
+        };
+    }
+
+    /// Entry point for every Super+Tab press, routed here from `dbus_activation`.
+    fn switcher_activate(&mut self, reverse: bool) -> Task<cosmic::Action<Msg>> {
+        if self.visible {
+            self.switcher_cycle(reverse);
+            return Task::none();
+        }
+        self.rebuild_switcher_order();
+        let n = self.switcher_order.len();
+        if n == 0 {
+            return Task::none();
+        }
+        self.switcher_selected = if n < 2 {
+            0
+        } else if reverse {
+            n - 1
+        } else {
+            1
+        };
+        self.show()
     }
 
     fn update_capture_filter(&mut self) {
@@ -519,7 +598,7 @@ impl Application for App {
     type Message = Msg;
     type Executor = cosmic::SingleThreadExecutor;
     type Flags = Args;
-    const APP_ID: &'static str = "com.system76.CosmicWorkspaces";
+    const APP_ID: &'static str = "dev.cosmicext.PeekSwitcher";
 
     fn init(mut core: cosmic::app::Core, _flags: Self::Flags) -> (Self, Task<cosmic::Action<Msg>>) {
         core.set_app_type(cosmic::core::AppType::System);
@@ -1048,16 +1127,35 @@ impl Application for App {
                 }
                 self.action_on_typing_activated = true;
             }
+            Msg::SwitcherCycle(reverse) => {
+                if self.visible {
+                    self.switcher_cycle(reverse);
+                }
+            }
+            Msg::SwitcherConfirm => {
+                if self.visible {
+                    if let Some(handle) = self
+                        .switcher_order
+                        .get(self.switcher_selected)
+                        .cloned()
+                    {
+                        self.send_wayland_cmd(backend::Cmd::ActivateToplevel(handle));
+                    }
+                    return self.hide();
+                }
+            }
             Msg::Ignore => {}
         }
 
         Task::none()
     }
     fn dbus_activation(&mut self, msg: dbus_activation::Message) -> Task<cosmic::Action<Msg>> {
-        if let dbus_activation::Details::Activate = msg.msg {
-            self.toggle()
-        } else {
-            Task::none()
+        match msg.msg {
+            dbus_activation::Details::Activate => self.switcher_activate(false),
+            dbus_activation::Details::ActivateAction { action, .. } if action == "prev" => {
+                self.switcher_activate(true)
+            }
+            _ => Task::none(),
         }
     }
 
@@ -1078,6 +1176,30 @@ impl Application for App {
                 key: Key::Named(Named::Escape),
                 ..
             }) => Some(Msg::Close),
+            // Cycle with Tab / arrows while the launch modifier is still held.
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Tab),
+                modifiers,
+                ..
+            }) => Some(Msg::SwitcherCycle(modifiers.shift())),
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: Key::Named(Named::ArrowRight | Named::ArrowDown),
+                ..
+            }) => Some(Msg::SwitcherCycle(false)),
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: Key::Named(Named::ArrowLeft | Named::ArrowUp),
+                ..
+            }) => Some(Msg::SwitcherCycle(true)),
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Enter),
+                ..
+            }) => Some(Msg::SwitcherConfirm),
+            // Releasing Super / Alt confirms the selection, like a normal Alt-Tab.
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(mods))
+                if !mods.logo() && !mods.alt() =>
+            {
+                Some(Msg::SwitcherConfirm)
+            }
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key: Key::Character(key),
                 modifiers,
@@ -1154,7 +1276,7 @@ impl Application for App {
             .get(&id)
             .zip(self.rectangle_tracker.as_ref())
         {
-            return view::layer_surface(self, surface, id, rectangle_track);
+            return view::switcher_surface(self, surface, id, rectangle_track);
         }
         log::error!("non-existant layer shell id {}?", id);
         cosmic::widget::text("workspaces").into()

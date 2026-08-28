@@ -687,3 +687,112 @@ fn capture_image(image: Option<&CaptureImage>, alpha: f32) -> cosmic::Element<'s
         widget::Image::new(widget::image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255])).into()
     }
 }
+
+// ── Alt-Tab switcher strip ───────────────────────────────────────────────────
+
+/// Full-screen overlay contents for the switcher: a centered horizontal strip
+/// of live window thumbnails with the selected window's title beneath it.
+pub(crate) fn switcher_surface<'a>(
+    app: &'a App,
+    _surface: &'a LayerSurface,
+    window_id: window::Id,
+    rectangle_track: &rectangle_tracker::RectangleTracker<RectId>,
+) -> cosmic::Element<'a, Msg> {
+    let tiles: Vec<cosmic::Element<'a, Msg>> = app
+        .switcher_order
+        .iter()
+        .enumerate()
+        .filter_map(|(i, handle)| {
+            let toplevel = app.toplevels.0.iter().find(|t| &t.handle == handle)?;
+            Some(switcher_tile(
+                toplevel,
+                i == app.switcher_selected,
+                window_id,
+                rectangle_track,
+            ))
+        })
+        .collect();
+
+    if tiles.is_empty() {
+        return widget::container(widget::text::body("No windows on this workspace"))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into();
+    }
+
+    let strip = widget::container(row(tiles).spacing(12).align_y(Alignment::Center))
+        .padding(16)
+        .class(cosmic::theme::Container::custom(|theme| {
+            cosmic::iced::widget::container::Style {
+                background: Some(
+                    iced::Color::from(theme.cosmic().background(theme.transparent).base).into(),
+                ),
+                border: Border {
+                    radius: 16.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }));
+
+    let title = app
+        .switcher_order
+        .get(app.switcher_selected)
+        .and_then(|h| app.toplevels.0.iter().find(|t| &t.handle == h))
+        .map(|t| t.info.title.clone())
+        .unwrap_or_default();
+
+    let content = column![strip, widget::text::body(title)]
+        .spacing(12)
+        .align_x(Alignment::Center);
+
+    widget::container(content)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
+}
+
+fn switcher_tile<'a>(
+    toplevel: &'a Toplevel,
+    selected: bool,
+    window_id: window::Id,
+    rectangle_track: &rectangle_tracker::RectangleTracker<RectId>,
+) -> cosmic::Element<'a, Msg> {
+    let image = widget::container(rectangle_track.container(
+        RectId {
+            id: window_id,
+            toplevel_id: Some(toplevel.handle.id()),
+            widget_id: None,
+            workspaces_id: Some(toplevel.info.workspace.iter().map(|h| h.id()).collect()),
+        },
+        capture_image(toplevel.img.as_ref(), 1.0),
+    ))
+    .width(Length::Fixed(288.0))
+    .height(Length::Fixed(162.0));
+
+    let preview = widget::button::custom(image)
+        .selected(selected)
+        .class(cosmic::theme::Button::Image)
+        .on_press(Msg::ActivateToplevel(toplevel.handle.clone()));
+
+    let icon: cosmic::Element<'a, Msg> = if let Some(path) = &toplevel.icon {
+        widget::icon(widget::icon::from_path(path.clone())).size(20).into()
+    } else {
+        widget::Space::new()
+            .width(Length::Fixed(20.0))
+            .height(Length::Fixed(20.0))
+            .into()
+    };
+
+    let label = row![
+        icon,
+        widget::text::caption(toplevel.info.app_id.clone())
+            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+
+    widget::container(column![preview, label].spacing(6).align_x(Alignment::Center))
+        .width(Length::Fixed(300.0))
+        .into()
+}

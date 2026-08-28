@@ -1,8 +1,16 @@
 [package]
-name = "cosmic-workspaces"
-version = "1.0.12"
+name = "cosmic-ext-peek-switcher"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.93"
+description = "Alt-Tab window switcher with live thumbnails for the COSMIC desktop"
+repository = "https://github.com/kuriexmachina/cosmic-ext-peek-switcher"
+license = "GPL-3.0-only"
+readme = "README.md"
+
+[[bin]]
+name = "cosmic-ext-peek-switcher"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.102"

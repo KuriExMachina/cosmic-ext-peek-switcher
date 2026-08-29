@@ -412,21 +412,19 @@ impl App {
     }
 
     fn rebuild_switcher_order(&mut self) {
-        let target = self.switcher_output.clone();
+        // Every window visible on any monitor (i.e. on that monitor's active
+        // workspace). The strip is drawn on one output; the list it shows is
+        // global.
         let mut items: Vec<&Toplevel> = self
             .toplevels
             .0
             .iter()
             .filter(|t| {
-                let on_active_ws = t.info.workspace.iter().any(|w| {
+                t.info.workspace.iter().any(|w| {
                     self.workspaces
                         .for_handle(w)
                         .is_some_and(|x| x.is_active())
-                });
-                let on_target = target
-                    .as_ref()
-                    .is_none_or(|o| t.info.output.contains(o));
-                on_active_ws && on_target
+                })
             })
             .collect();
         items.sort_by_key(|t| {
@@ -479,21 +477,15 @@ impl App {
     fn update_capture_filter(&mut self) {
         let mut capture_filter = backend::CaptureFilter::default();
         if self.visible {
-            // Only capture the output the strip is on — no point paying for
-            // thumbnails on monitors the switcher isn't showing.
-            let target = self.switcher_output.clone();
-            capture_filter.workspaces_on_outputs = match &target {
-                Some(o) => vec![o.clone()],
-                None => self.outputs.iter().map(|x| x.handle.clone()).collect(),
-            };
+            // The strip lists windows from every monitor, so capture every
+            // monitor's active workspace.
+            capture_filter.workspaces_on_outputs =
+                self.outputs.iter().map(|x| x.handle.clone()).collect();
             capture_filter.toplevels_on_workspaces = self
                 .workspaces
                 .0
                 .iter()
-                .filter(|x| {
-                    x.is_active()
-                        && target.as_ref().is_none_or(|o| x.outputs.contains(o))
-                })
+                .filter(|x| x.is_active())
                 .map(|x| x.handle().clone())
                 .collect();
         }

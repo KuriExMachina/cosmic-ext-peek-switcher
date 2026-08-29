@@ -229,6 +229,9 @@ struct App {
     switcher_order: Vec<ExtForeignToplevelHandleV1>,
     /// Index into `switcher_order` of the highlighted window.
     switcher_selected: usize,
+    /// The single output the strip is shown on — the one with the focused
+    /// window. `None` before the first activation / when no output is known.
+    switcher_output: Option<wl_output::WlOutput>,
 }
 
 #[derive(Debug, Default)]
@@ -313,13 +316,16 @@ impl App {
     fn show(&mut self) -> Task<cosmic::Action<Msg>> {
         if !self.visible {
             self.visible = true;
-            let outputs = self.outputs.clone();
-            let cmd = Task::batch(
-                outputs
-                    .into_iter()
-                    .map(|output| self.create_surface(output.handle))
-                    .collect::<Vec<_>>(),
-            );
+            // One surface, on the focused output only — this is a switcher, not
+            // the workspace overview.
+            let target = self
+                .switcher_output
+                .clone()
+                .or_else(|| self.outputs.first().map(|o| o.handle.clone()));
+            let cmd = match target {
+                Some(output) => self.create_surface(output),
+                None => Task::none(),
+            };
             self.update_capture_filter();
 
             if let Some(interface) = self.dbus_interface.clone() {
@@ -371,6 +377,7 @@ impl App {
 
         self.visible = false;
         self.update_capture_filter();
+        self.switcher_output = None;
         self.drag_surface = None;
         Task::batch(
             self.layer_surfaces
@@ -389,17 +396,37 @@ impl App {
     /// Rebuild `switcher_order` from the windows on the currently active
     /// workspace(s), putting the focused window first so a single press lands on
     /// the most-recently-used other window.
+    /// The output the switcher should appear on: the one holding the focused
+    /// window, falling back to the first known output.
+    fn focused_output(&self) -> Option<wl_output::WlOutput> {
+        self.toplevels
+            .0
+            .iter()
+            .find(|t| {
+                t.info.state.contains(
+                    &cctk::cosmic_protocols::toplevel_info::v1::client::zcosmic_toplevel_handle_v1::State::Activated,
+                )
+            })
+            .and_then(|t| t.info.output.iter().next().cloned())
+            .or_else(|| self.outputs.first().map(|o| o.handle.clone()))
+    }
+
     fn rebuild_switcher_order(&mut self) {
+        let target = self.switcher_output.clone();
         let mut items: Vec<&Toplevel> = self
             .toplevels
             .0
             .iter()
             .filter(|t| {
-                t.info.workspace.iter().any(|w| {
+                let on_active_ws = t.info.workspace.iter().any(|w| {
                     self.workspaces
                         .for_handle(w)
                         .is_some_and(|x| x.is_active())
-                })
+                });
+                let on_target = target
+                    .as_ref()
+                    .is_none_or(|o| t.info.output.contains(o));
+                on_active_ws && on_target
             })
             .collect();
         items.sort_by_key(|t| {
@@ -433,6 +460,7 @@ impl App {
             self.switcher_cycle(reverse);
             return Task::none();
         }
+        self.switcher_output = self.focused_output();
         self.rebuild_switcher_order();
         let n = self.switcher_order.len();
         if n == 0 {
@@ -451,13 +479,21 @@ impl App {
     fn update_capture_filter(&mut self) {
         let mut capture_filter = backend::CaptureFilter::default();
         if self.visible {
-            capture_filter.workspaces_on_outputs =
-                self.outputs.iter().map(|x| x.handle.clone()).collect();
+            // Only capture the output the strip is on — no point paying for
+            // thumbnails on monitors the switcher isn't showing.
+            let target = self.switcher_output.clone();
+            capture_filter.workspaces_on_outputs = match &target {
+                Some(o) => vec![o.clone()],
+                None => self.outputs.iter().map(|x| x.handle.clone()).collect(),
+            };
             capture_filter.toplevels_on_workspaces = self
                 .workspaces
                 .0
                 .iter()
-                .filter(|x| x.is_active())
+                .filter(|x| {
+                    x.is_active()
+                        && target.as_ref().is_none_or(|o| x.outputs.contains(o))
+                })
                 .map(|x| x.handle().clone())
                 .collect();
         }

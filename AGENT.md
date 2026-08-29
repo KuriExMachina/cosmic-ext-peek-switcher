@@ -27,9 +27,15 @@ does all of that, correctly. We only added an interaction mode on top.
     calls `activate_action("prev")` instead of `activate()`.
   - `dbus_activation()` routes `Activate` -> `switcher_activate(false)` and
     `ActivateAction{"prev"}` -> `switcher_activate(true)`.
-  - `switcher_activate()`: first press builds `switcher_order` (windows on the
-    active workspace, focused window first) and `show()`s with selection on the
-    next window; subsequent presses while visible just advance `switcher_selected`.
+  - `switcher_activate()`: first press resolves the target output (COSMIC's
+    primary, via `cosmic-randr list --kdl` -> `detect_primary_output()`, cached
+    in `primary_output`, invalidated on output hotplug), builds `switcher_order`
+    (every window on any monitor's active workspace, focused window first), and
+    `show()`s one surface on that output with selection on the next window;
+    later presses while visible just advance `switcher_selected`.
+  - Monitor model: the strip is drawn on ONE output (the primary) but lists
+    windows from ALL monitors. `show()` creates a single surface; the capture
+    filter still spans every output.
   - subscription: Tab / Shift+Tab / arrows -> `SwitcherCycle`; Enter and
     "logo & alt both released" -> `SwitcherConfirm`; Escape -> `Close` (unchanged).
   - `SwitcherConfirm` sends `backend::Cmd::ActivateToplevel` then `hide()`.

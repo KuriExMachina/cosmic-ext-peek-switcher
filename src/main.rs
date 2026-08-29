@@ -229,9 +229,12 @@ struct App {
     switcher_order: Vec<ExtForeignToplevelHandleV1>,
     /// Index into `switcher_order` of the highlighted window.
     switcher_selected: usize,
-    /// The single output the strip is shown on — the one with the focused
-    /// window. `None` before the first activation / when no output is known.
+    /// The single output the strip is shown on: COSMIC's primary display.
+    /// `None` before the first activation / when no output is known.
     switcher_output: Option<wl_output::WlOutput>,
+    /// Cached connector name of COSMIC's primary output (`cosmic-randr`'s
+    /// `xwayland_primary`). Invalidated on output hotplug.
+    primary_output: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -396,8 +399,28 @@ impl App {
     /// Rebuild `switcher_order` from the windows on the currently active
     /// workspace(s), putting the focused window first so a single press lands on
     /// the most-recently-used other window.
-    /// The output the switcher should appear on: the one holding the focused
-    /// window, falling back to the first known output.
+    /// COSMIC's primary display connector, via `cosmic-randr`. Blocking, but
+    /// only runs on the first switcher open after startup / an output change.
+    fn detect_primary_output() -> Option<String> {
+        let output = std::process::Command::new("cosmic-randr")
+            .args(["list", "--kdl"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut current: Option<String> = None;
+        for line in text.lines() {
+            let l = line.trim();
+            if let Some(rest) = l.strip_prefix("output \"") {
+                current = rest.split('"').next().map(str::to_owned);
+            } else if l.starts_with("xwayland_primary") && l.contains("#true") {
+                return current;
+            }
+        }
+        None
+    }
+
+    /// Fallback when the primary can't be resolved: the output holding the
+    /// focused window, else the first known output.
     fn focused_output(&self) -> Option<wl_output::WlOutput> {
         self.toplevels
             .0
@@ -458,7 +481,17 @@ impl App {
             self.switcher_cycle(reverse);
             return Task::none();
         }
-        self.switcher_output = self.focused_output();
+        // The strip always lives on the primary monitor, regardless of which
+        // window (or which monitor) you tab to.
+        if self.primary_output.is_none() {
+            self.primary_output = Self::detect_primary_output();
+        }
+        self.switcher_output = self
+            .primary_output
+            .as_deref()
+            .and_then(|name| self.outputs.iter().find(|o| o.name == name))
+            .map(|o| o.handle.clone())
+            .or_else(|| self.focused_output());
         self.rebuild_switcher_order();
         let n = self.switcher_order.len();
         if n == 0 {
@@ -675,6 +708,15 @@ impl Application for App {
                         && let Some(backend) = output.backend().upgrade()
                     {
                         self.conn = Some(Connection::from_backend(backend));
+                    }
+
+                    // Any monitor add/remove can move the primary — re-detect
+                    // on the next switcher open.
+                    if matches!(
+                        evt,
+                        OutputEvent::Created(_) | OutputEvent::Removed
+                    ) {
+                        self.primary_output = None;
                     }
 
                     match evt {

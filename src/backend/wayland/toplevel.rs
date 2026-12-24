@@ -33,6 +33,7 @@ impl ToplevelInfoHandler for AppData {
     ) {
         let info = self.toplevel_info_state.info(toplevel).unwrap();
         self.send_event(Event::UpdateToplevel(toplevel.clone(), info.clone()));
+        self.invalidate_capture_filter();
     }
 
     fn toplevel_closed(
@@ -56,18 +57,10 @@ impl ToplevelManagerHandler for AppData {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        capabilities: Vec<
+        _capabilities: Vec<
             WEnum<zcosmic_toplevel_manager_v1::ZcosmicToplelevelManagementCapabilitiesV1>,
         >,
     ) {
-        let capabilities = capabilities
-            .into_iter()
-            .filter_map(|i| match i {
-                WEnum::Value(value) => Some(value),
-                WEnum::Unknown(_) => None,
-            })
-            .collect();
-        self.send_event(Event::ToplevelCapabilities(capabilities));
     }
 }
 

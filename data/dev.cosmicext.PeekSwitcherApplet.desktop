@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Peek Switcher Settings
+Comment=Configure COSMIC Peek Switcher thumbnails, labels, and behavior
+Type=Application
+Exec=cosmic-ext-peek-switcher-applet
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Switcher;Alt-Tab;
+Icon=window-swap-symbolic
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-HostWaylandDisplay=true

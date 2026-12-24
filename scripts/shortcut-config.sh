@@ -54,8 +54,8 @@ _write_map() {
 
 shortcut_register() {
     _write_map "$1" \
-        "    WindowSwitcher: \"$2\"," \
-        "    WindowSwitcherPrevious: \"$2 --reverse\","
+        "    WindowSwitcher: \"busctl --user call dev.cosmicext.PeekSwitcher /dev/cosmicext/PeekSwitcher org.freedesktop.DbusActivation Activate a{sv} 0 2>/dev/null || $2\"," \
+        "    WindowSwitcherPrevious: \"busctl --user call dev.cosmicext.PeekSwitcher /dev/cosmicext/PeekSwitcher org.freedesktop.DbusActivation ActivateAction sasa{sv} prev 0 0 2>/dev/null || $2 --reverse\","
 }
 
 shortcut_unregister() {

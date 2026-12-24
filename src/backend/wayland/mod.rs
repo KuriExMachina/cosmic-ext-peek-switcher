@@ -2,7 +2,6 @@
 // subscription.
 
 use calloop_wayland_source::WaylandSource;
-use cctk::cosmic_protocols::workspace::v2::client::zcosmic_workspace_handle_v2;
 use cctk::screencopy::{CaptureSource, ScreencopyState};
 use cctk::sctk::dmabuf::{DmabufFeedback, DmabufState};
 use cctk::sctk::registry::{ProvidesRegistryState, RegistryState};
@@ -107,72 +106,6 @@ impl AppData {
                     state.manager.close(cosmic_toplevel);
                 }
             }
-            Cmd::MoveToplevelToWorkspace(toplevel_handle, workspace_handle, output) => {
-                let info = self.toplevel_info_state.info(&toplevel_handle);
-                if let Some(cosmic_toplevel) = info.and_then(|x| x.cosmic_toplevel.as_ref())
-                    && let Some(state) = &self.toplevel_manager_state
-                    && state.manager.version() >= 2
-                {
-                    state.manager.move_to_ext_workspace(
-                        cosmic_toplevel,
-                        &workspace_handle,
-                        &output,
-                    );
-                }
-            }
-            // TODO version check
-            Cmd::MoveWorkspaceBefore(workspace_handle, other_workspace_handle) => {
-                if let Ok(workspace_manager) = self.workspace_state.workspace_manager().get()
-                    && let Some(cosmic_workspace) = self
-                        .workspace_state
-                        .workspaces()
-                        .find(|w| w.handle == workspace_handle)
-                        .and_then(|w| w.cosmic_handle.as_ref())
-                    && cosmic_workspace.version()
-                        >= zcosmic_workspace_handle_v2::REQ_MOVE_BEFORE_SINCE
-                {
-                    cosmic_workspace.move_before(&other_workspace_handle, 0);
-                    workspace_manager.commit();
-                }
-            }
-            Cmd::MoveWorkspaceAfter(workspace_handle, other_workspace_handle) => {
-                if let Ok(workspace_manager) = self.workspace_state.workspace_manager().get()
-                    && let Some(cosmic_workspace) = self
-                        .workspace_state
-                        .workspaces()
-                        .find(|w| w.handle == workspace_handle)
-                        .and_then(|w| w.cosmic_handle.as_ref())
-                    && cosmic_workspace.version()
-                        >= zcosmic_workspace_handle_v2::REQ_MOVE_AFTER_SINCE
-                {
-                    cosmic_workspace.move_after(&other_workspace_handle, 0);
-                    workspace_manager.commit();
-                }
-            }
-            Cmd::ActivateWorkspace(workspace_handle) => {
-                if let Ok(workspace_manager) = self.workspace_state.workspace_manager().get() {
-                    workspace_handle.activate();
-                    workspace_manager.commit();
-                }
-            }
-            Cmd::SetWorkspacePinned(workspace_handle, pinned) => {
-                if let Ok(workspace_manager) = self.workspace_state.workspace_manager().get()
-                    && let Some(cosmic_workspace) = self
-                        .workspace_state
-                        .workspaces()
-                        .find(|w| w.handle == workspace_handle)
-                        .and_then(|w| w.cosmic_handle.as_ref())
-                    && cosmic_workspace.version() >= zcosmic_workspace_handle_v2::REQ_PIN_SINCE
-                {
-                    // TODO check capability
-                    if pinned {
-                        cosmic_workspace.pin();
-                    } else {
-                        cosmic_workspace.unpin();
-                    }
-                    workspace_manager.commit();
-                }
-            }
         }
     }
 
@@ -183,21 +116,9 @@ impl AppData {
                     .toplevel_info_state
                     .toplevels()
                     .find(|info| info.foreign_toplevel == *toplevel);
-                if let Some(info) = info {
-                    self.capture_filter.toplevel_matches(info)
-                } else {
-                    false
-                }
+                info.is_some_and(|info| self.capture_filter.toplevel_matches(info))
             }
-            CaptureSource::Workspace(workspace) => self
-                .workspace_state
-                .workspace_groups()
-                .find(|g| g.workspaces.iter().any(|w| w == workspace))
-                .is_some_and(|group| {
-                    self.capture_filter
-                        .workspace_outputs_matches(&group.outputs)
-                }),
-            CaptureSource::Output(_) => false,
+            CaptureSource::Workspace(_) | CaptureSource::Output(_) => false,
         }
     }
 
@@ -275,7 +196,7 @@ impl ShmHandler for AppData {
 }
 
 fn start(conn: Connection) -> mpsc::Receiver<Event> {
-    let (sender, receiver) = mpsc::channel(20);
+    let (sender, receiver) = mpsc::channel(128);
 
     let (globals, event_queue) = registry_queue_init(&conn).unwrap();
     let qh = event_queue.handle();

@@ -15,4 +15,5 @@ if [ "$rc" -eq 0 ]; then
 fi
 
 pkill -f "$HOME/.local/bin/cosmic-ext-peek-switcher" || true
+pkill -f "$HOME/.local/bin/cosmic-ext-peek-switcher-applet" || true
 echo "Disabled. COSMIC's default switcher is back (re-login if a stale one lingers)."

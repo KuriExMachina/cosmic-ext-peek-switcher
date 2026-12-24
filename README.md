@@ -3,70 +3,99 @@
 An **Alt-Tab window switcher with live thumbnails** for the
 [COSMIC desktop](https://system76.com/cosmic).
 
-COSMIC's built-in switcher is a plain list of names. This gives you a centered
-strip of live window previews for the current workspace that you cycle through
-while holding the shortcut modifier — closer to the GNOME / Windows Alt-Tab.
+COSMIC's built-in switcher is a plain list of names. This gives you a centered,
+blurred multi-row grid of live window previews (or macOS-style app icons)
+ordered by most recently used (MRU), closer to GNOME / Windows Alt-Tab while
+following COSMIC's native theme and blur settings.
 
 It is a fork of System76's
 [`cosmic-workspaces-epoch`](https://github.com/pop-os/cosmic-workspaces-epoch)
-(the Super+W overview). That project already captures every window as a live
-GPU thumbnail and renders it as a Wayland subsurface; this fork reuses that
-pipeline unchanged and adds the Alt-Tab interaction on top. See `AGENT.md` for
-the design and the exact delta from upstream.
+reusing its `zcosmic-screencopy` / DMA-BUF / `wl_subsurface` pipeline, updated
+to upstream `1.12.0` (`2d64914`). See [CHANGELOG.md](CHANGELOG.md) for the full
+list of changes from `kuriexmachina/cosmic-ext-peek-switcher` (`dc99464`).
 
-> **Status: early but working.** Builds, installs, and switches windows on
-> COSMIC 1.7 (multi-monitor). Not yet widely tested — please file issues.
+## Features
+
+- **MRU ordering:** Tracks `State::Activated` focus history so pressing
+  `Alt+Tab` / `Super+Tab` jumps straight to your previously used window.
+- **Multi-row Windows-style grid:** Wraps windows into centered rows based on
+  monitor width and scales cleanly when many windows are open instead of
+  overflowing off-screen.
+- **Live thumbnails with instant reopen:** Keeps the last captured thumbnail
+  cached while hidden (stopping active screencopy in the background), with a
+  centered app-icon placeholder before a window's first frame arrives.
+- **Close windows from the switcher:** Hover a tile to reveal a COSMIC close
+  (`×`) button in the top-right corner, or middle-click anywhere on a tile.
+- **Dynamic layout when titles are hidden:** Turning off tile titles shrinks
+  the panel and centers thumbnails cleanly; hovering still dynamically reveals
+  the window title and close button inside the tile's existing height.
+- **COSMIC theming & compositor blur:** Compact, exact-sized centered layer
+  surface (`Anchor::empty()`) using COSMIC's native popup tokens and
+  `Auto::System` blur support (`frosted_system_interface` / `frosted_applets`).
+- **Separate settings panel applet:** `cosmic-ext-peek-switcher-applet` lets
+  you toggle settings live from COSMIC's panel or dock with zero clutter in the
+  switcher popup itself:
+  - Icon-only mode (macOS style — zero screencopy / GPU capture)
+  - Show title above each window
+  - Show selected window title
+  - Show close button on hover
+  - Current monitor windows only
 
 ## Install
 
-Requires the [Rust toolchain](https://rustup.rs) (`rustup` — the pinned
-toolchain in `rust-toolchain.toml` is fetched automatically) and the COSMIC
-desktop.
+Requires the Rust toolchain (`rustup` or system `cargo` >= 1.93), COSMIC
+desktop, and development headers (`libinput-dev`, `libdrm-dev`, `libgbm-dev`,
+`libwayland-dev`, `libxkbcommon-dev`, `pkg-config`).
 
 ```sh
-git clone https://github.com/kuriexmachina/cosmic-ext-peek-switcher
+git clone https://github.com/Abhishumat/cosmic-ext-peek-switcher
 cd cosmic-ext-peek-switcher
 make install
 ```
 
-`make install` builds the binary into `~/.local/bin`, adds a login autostart
-entry, and points the COSMIC `WindowSwitcher` shortcut at it. The first build
-pulls a large dependency tree (libcosmic, Vulkan, gbm) and takes several
-minutes.
+If using system `/usr/bin/cargo` instead of `rustup`:
 
-Then use **Super+Tab**:
+```sh
+make CARGO=/usr/bin/cargo install
+```
 
-| Key | Action |
+`make install` builds and installs both `cosmic-ext-peek-switcher` and
+`cosmic-ext-peek-switcher-applet` into `~/.local/bin`, installs the applet
+desktop entry into `~/.local/share/applications`, adds a login autostart entry,
+and binds COSMIC's `WindowSwitcher` / `WindowSwitcherPrevious` shortcuts using
+`busctl` (falling back to cold-starting the binary if the daemon isn't running).
+
+To configure options, add **Peek Switcher Settings** via
+**COSMIC Settings → Desktop → Panel (or Dock) → Configure Applets**.
+
+## Controls
+
+| Key / Mouse | Action |
 | --- | --- |
-| Super+Tab | open, and step forward |
-| hold Super, tap Tab | keep stepping forward |
-| Super+Shift+Tab / arrows | step backward / around |
-| release Super, or Enter | activate the selected window |
-| Escape | cancel, leave focus where it was |
+| `Alt+Tab` / `Super+Tab` | open, and step forward |
+| hold modifier, tap `Tab` | keep stepping forward |
+| `Shift+Tab` / arrows | step backward / forward |
+| release modifier, or `Enter` | activate the selected window |
+| `Escape` | cancel, leave focus where it was |
+| hover `×` or middle-click | close the window |
 
 ## Uninstall / revert
 
 ```sh
-make disable     # unbind the shortcut, stop the autostart + daemon
-make uninstall   # the above, plus remove the binary
+make disable     # unbind shortcuts, stop autostart + daemon/applet
+make uninstall   # the above, plus remove both binaries and applet .desktop
 ```
-
-COSMIC falls back to its built-in switcher once the override is gone.
 
 ## Notes
 
-- Only one program can own the COSMIC `WindowSwitcher` action. Installing this
-  overrides whatever held it before (e.g.
-  [`cosmic-ext-app-switcher`](https://github.com/j0rdiun/cosmic-ext-app-switcher));
-  `make disable` restores the default, not the previous override.
-- The binary runs as an invisible single-instance daemon (same model as
-  `cosmic-workspaces`). Each Super+Tab launches it again; the second copy
-  forwards a D-Bus activation to the daemon and exits.
-- Debugging: `make run` runs it in the foreground with `RUST_LOG=debug` and does
-  not touch your shortcut config.
+- Only one program can own COSMIC's `WindowSwitcher` action. `make disable`
+  restores COSMIC's default switcher, not a previous override.
+- Debugging: `make run` runs the switcher in the foreground with
+  `RUST_LOG=debug` and does not touch your shortcut config.
 
 ## License
 
 GPL-3.0-only, inherited from `cosmic-workspaces-epoch`. Copyright retained by
-System76 for the upstream code; switcher-mode changes by this project's
-contributors under the same license.
+System76 for the upstream code; switcher-mode changes by
+`kuriexmachina/cosmic-ext-peek-switcher` and this fork's contributors under the
+same license.

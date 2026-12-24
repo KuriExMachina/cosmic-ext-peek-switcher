@@ -204,10 +204,7 @@ impl ScreencopyHandler for AppData {
                     self.send_event(Event::ToplevelCapture(info.foreign_toplevel.clone(), image))
                 }
             }
-            CaptureSource::Workspace(workspace) => {
-                self.send_event(Event::WorkspaceCapture(workspace.clone(), image));
-            }
-            CaptureSource::Output(_) => {
+            CaptureSource::Workspace(_) | CaptureSource::Output(_) => {
                 unreachable!()
             }
         };
